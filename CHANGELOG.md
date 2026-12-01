@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.12 (2026-12-01)
+
+- Documentation only: Add a direct README link to the editable example specifications. Agent instructions, code, operational references, tests, templates, dependencies and configuration are unchanged.
+
 ## 1.1.10 (2026-11-16)
 
 - Documentation only: Add a direct release-history link to README navigation and include the existing Multi-cloud Docs cross-link in the registry package. Agent instructions, code, operational references, examples, templates, dependencies and configuration are unchanged.
