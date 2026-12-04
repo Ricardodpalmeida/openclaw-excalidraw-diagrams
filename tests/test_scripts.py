@@ -88,7 +88,7 @@ class BuildTests(unittest.TestCase):
     def test_obsidian_wrapper(self):
         content, _ = bd.build(spec(), "obsidian", ["excalidraw", "architecture"])
         self.assertIn("excalidraw-plugin: parsed", content)
-        self.assertIn("tags: [excalidraw, architecture]", content)
+        self.assertIn('tags: ["excalidraw", "architecture"]', content)
         self.assertRegex(content, r"## Text Elements\nStart \^[0-9A-Za-z]{20}\n")
         self.assertIn("%%\n## Drawing\n```json\n", content)
         self.assertIn(bd.OBSIDIAN_SOURCE, content)

@@ -2,8 +2,8 @@
 """Check an Excalidraw file (.excalidraw or Obsidian .md) before handing it over.
 
 Read-only and stdlib only. Prints one JSON object with ok, errors, warnings and
-stats. Errors mean the file will not open or will render broken; warnings are
-readability problems.
+stats. Errors identify structural defects; warnings flag limited readability
+checks. This is not a renderer or a guarantee that a file opens correctly.
 
 Usage:
     validate.py "Diagrams/flow.excalidraw.md"
@@ -22,7 +22,14 @@ KNOWN_TYPES = {"rectangle", "ellipse", "diamond", "text", "arrow", "line", "free
 KNOWN_FONTS = {1, 2, 3, 4, 5, 6, 7, 8, 9}
 SHAPES = {"rectangle", "ellipse", "diamond"}
 REQUIRED = ("id", "type", "x", "y", "width", "height")
-DRAWING_RE = re.compile(r"## Drawing\s*\n```(json|compressed-json)\n(.*?)\n```", re.S)
+
+# Lookahead allows adjacent blocks to share a %% boundary. The terminal enclosed
+# block is the scene; earlier headings/fences may belong to historical labels.
+DRAWING_RE = re.compile(
+    r"(?=^%%[ \t]*\n(?:[ \t]*\n)*#{1,2} Drawing[ \t]*\n"
+    r"(?:[ \t]*\n)*```(json|compressed-json)[ \t]*\n(.*?)\n"
+    r"```[ \t]*\n[ \t]*%%[ \t]*(?:\n|$))", re.M | re.S
+)
 
 
 def extract_scene(path: Path) -> Tuple[Optional[Dict[str, Any]], List[str], List[str]]:
@@ -36,9 +43,10 @@ def extract_scene(path: Path) -> Tuple[Optional[Dict[str, Any]], List[str], List
         frontmatter = re.match(r"\A---[^\S\n]*\n(.*?)\n---(?:\n|$)", text, re.S)
         if not frontmatter or not re.search(r"^excalidraw-plugin:[ \t]*\S+", frontmatter.group(1), re.M):
             errors.append("frontmatter is missing 'excalidraw-plugin: parsed'")
-        match = DRAWING_RE.search(text)
+        matches = list(DRAWING_RE.finditer(text))
+        match = matches[-1] if matches else None
         if not match:
-            errors.append("no '## Drawing' section with a ```json block")
+            errors.append("no %% enclosed Drawing section with a ```json block")
             return None, errors, warnings
         if match.group(1) == "compressed-json":
             warnings.append("drawing is compressed; only the frontmatter was checked")

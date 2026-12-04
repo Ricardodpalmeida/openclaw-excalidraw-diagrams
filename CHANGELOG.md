@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Quote and deduplicate Obsidian tags; escape structural characters in searchable wrapper labels while preserving scene JSON text. Select the terminal enclosed Drawing block so historical label headings cannot replace the scene.
+- Return JSON errors for non-list spec collections, invalid group colors and boolean ranks.
+- Route grouped LR detours above frame headers and avoid title/layout offsets for unused groups.
+- Allow stdin specs in the skill workflow, replace label limits with readability guidance and remove duplicated reporting rules. Clarify structural versus rendered checks.
+- Add local boundary/CLI/geometric regressions and pin existing CI Actions with read-only permissions. Test examples in both formats.
+
 ## 1.1.12 (2026-12-01)
 
 - Documentation only: Add a direct README link to the editable example specifications. Agent instructions, code, operational references, tests, templates, dependencies and configuration are unchanged.

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import html
 import json
 import sys
 import unicodedata
@@ -115,6 +116,10 @@ def load_spec(raw: Dict[str, Any]) -> Dict[str, Any]:
     if direction not in {"TB", "LR"}:
         raise SpecError("direction must be TB or LR")
 
+    for field in ("groups", "nodes", "edges"):
+        if not isinstance(raw.get(field, []), list):
+            raise SpecError(f"{field} must be a list")
+
     groups: List[Dict[str, str]] = []
     group_ids = set()
     for g in raw.get("groups", []) or []:
@@ -122,7 +127,10 @@ def load_spec(raw: Dict[str, Any]) -> Dict[str, Any]:
         if not gid or gid in group_ids:
             raise SpecError(f"group id missing or duplicated: {g!r}")
         group_ids.add(gid)
-        groups.append({"id": gid, "label": str(g.get("label", gid)), "color": str(g.get("color", "gray"))})
+        color = str(g.get("color", "gray"))
+        if color not in PALETTE:
+            raise SpecError(f"group {gid}: color must be one of {sorted(PALETTE)}")
+        groups.append({"id": gid, "label": str(g.get("label", gid)), "color": color})
 
     nodes: List[Dict[str, Any]] = []
     seen = set()
@@ -143,7 +151,7 @@ def load_spec(raw: Dict[str, Any]) -> Dict[str, Any]:
         if group is not None and str(group) not in group_ids:
             raise SpecError(f"node {nid}: unknown group {group!r}")
         rank = n.get("rank")
-        if rank is not None and (not isinstance(rank, int) or rank < 0):
+        if rank is not None and (type(rank) is not int or rank < 0):
             raise SpecError(f"node {nid}: rank must be a non-negative integer")
         nodes.append({
             "id": nid,
@@ -293,7 +301,7 @@ def layout(spec: Dict[str, Any]) -> Dict[str, Dict[str, float]]:
     layer_extent = [0.0] * (max_layer + 1)
     for nid, lv in layer.items():
         layer_extent[lv] = max(layer_extent[lv], main[nid])
-    label_room = GROUP_FONT * LINE_HEIGHT + 10 if spec["groups"] else 0
+    label_room = GROUP_FONT * LINE_HEIGHT + 10 if any(n["group"] is not None for n in nodes) else 0
     layer_gap = LAYER_GAP + (EDGE_FONT * 2 if any(e["label"] for e in edges) else 0) + label_room
     layer_start = []
     cursor = 0.0
@@ -428,6 +436,7 @@ def build_elements(spec: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[str
     top_offset = 0.0
     if spec["title"]:
         top_offset = TITLE_FONT * LINE_HEIGHT + 40
+    group_tops: List[float] = []
     for g in spec["groups"]:
         members = [boxes[n["id"]] for n in spec["nodes"] if n["group"] == g["id"]]
         if not members:
@@ -437,7 +446,8 @@ def build_elements(spec: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[str
         y0 = min(b["y"] for b in members) - GROUP_PAD - GROUP_FONT * LINE_HEIGHT - 6
         x1 = max(b["x"] + b["w"] for b in members) + GROUP_PAD
         y1 = max(b["y"] + b["h"] for b in members) + GROUP_PAD
-        stroke, fill = PALETTE.get(g["color"], PALETTE["gray"])
+        group_tops.append(y0 + top_offset)
+        stroke, fill = PALETTE[g["color"]]
         gid = make_id("group", g["id"])
         frame = _base(gid, "rectangle", x0, y0 + top_offset, x1 - x0, y1 - y0, theme)
         frame.update({"strokeColor": stroke, "backgroundColor": fill, "strokeStyle": "dashed",
@@ -454,7 +464,7 @@ def build_elements(spec: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[str
         x0 = min(b["x"] for b in boxes.values())
         x1 = max(b["x"] + b["w"] for b in boxes.values())
         y0 = min(b["y"] for b in boxes.values()) - top_offset
-        if spec["groups"]:
+        if group_tops:
             y0 -= GROUP_PAD + GROUP_FONT * LINE_HEIGHT + 6
         elements.append(_text(make_id("title"), spec["title"], (x0 + x1) / 2,
                               y0 + TITLE_FONT * LINE_HEIGHT / 2, TITLE_FONT, font, theme))
@@ -495,7 +505,9 @@ def build_elements(spec: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[str
                 q = (b["x"] + b["w"] + ARROW_GAP, cb[1])
                 route = [p, (side, p[1]), (side, q[1]), q]
             else:
-                side = min(bx["y"] for bx in boxes.values()) - 40 * lane
+                # Clear rendered frames and their headers, not only node tops.
+                top = min([bx["y"] for bx in boxes.values()] + group_tops)
+                side = top - 40 * lane
                 p = (ca[0], a["y"] - ARROW_GAP)
                 q = (cb[0], b["y"] - ARROW_GAP)
                 route = [p, (p[0], side), (q[0], side), q]
@@ -552,17 +564,28 @@ def scene(elements: List[Dict[str, Any]], source: str) -> Dict[str, Any]:
     }
 
 
+def wrapper_text(text: str) -> str:
+    """Escape only the searchable Markdown copy; scene text stays authoritative."""
+    escaped = html.escape(text, quote=False)
+    return escaped.translate({ord(char): f"&#{ord(char)};" for char in ("%", "#", "`", "^")})
+
+
 def obsidian_markdown(elements: List[Dict[str, Any]], tags: List[str]) -> str:
     data = json.dumps(scene(elements, OBSIDIAN_SOURCE), ensure_ascii=False, indent="\t")
     text_lines = []
     for el in elements:
         if el["type"] == "text":
-            text_lines.append(f"{el['text']} ^{el['id']}\n")
-    tag_list = ", ".join(tags)
+            text_lines.append(f"{wrapper_text(el['text'])} ^{el['id']}\n")
+    # JSON strings are valid YAML flow scalars, including quotes/control escapes.
+    tag_list = json.dumps(list(dict.fromkeys(tags)), ensure_ascii=False)
+    # YAML treats these Unicode characters as line breaks or non-printable.
+    # Keep non-BMP characters literal instead of emitting surrogate escapes.
+    tag_list = tag_list.translate({code: f"\\u{code:04x}"
+                                   for code in [*range(0x7F, 0xA0), 0x2028, 0x2029]})
     return (
         "---\n\n"
         "excalidraw-plugin: parsed\n"
-        f"tags: [{tag_list}]\n\n"
+        f"tags: {tag_list}\n\n"
         "---\n"
         "==⚠  Switch to EXCALIDRAW VIEW in the MORE OPTIONS menu of this document. ⚠== "
         "You can decompress Drawing data with the command palette: 'Decompress current Excalidraw file'. "
@@ -644,7 +667,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         sys.stdout.write(content)
         return 0
     if out.exists() and not args.force:
-        return fail(f"{out} already exists; ask the user, then rerun with --force to overwrite")
+        return fail(f"{out} already exists; use --force only within overwrite authorization")
     if not out.parent.is_dir():
         return fail(f"folder does not exist: {out.parent}")
     try:
