@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.0 (2026-12-04)
 
 - Quote and deduplicate Obsidian tags; escape structural characters in searchable wrapper labels while preserving scene JSON text. Validate one unambiguous enclosed Drawing block, including historical commented-text layouts; report multiple candidate scenes without modifying the file rather than disagreeing with the plugin's scene selection.
 - Return JSON errors for non-list spec collections, invalid group colors and boolean ranks.
