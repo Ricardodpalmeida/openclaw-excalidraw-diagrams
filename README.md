@@ -10,11 +10,25 @@
   <a href="https://github.com/Ricardodpalmeida/openclaw-excalidraw-diagrams/actions/workflows/ci.yml"><img alt="CI status" src="https://img.shields.io/github/actions/workflow/status/Ricardodpalmeida/openclaw-excalidraw-diagrams/ci.yml?branch=main&style=flat-square&label=CI"></a>
 </p>
 
+<p align="center">
+  <a href="#quick-start">Quick start</a> · <a href="#from-spec-to-drawing">Examples</a> · <a href="examples/">Editable example specs</a> · <a href="#how-it-works">Workflow and spec</a> · <a href="#what-is-inside">Package contents</a> · <a href="CHANGELOG.md">Release notes</a>
+</p>
+
 Ask an agent for an Excalidraw diagram and it often writes the JSON by hand: boxes overlap, labels spill out and arrows float loose from their shapes. **Excalidraw Diagrams** is an Agent Skill that has your agent describe the diagram as a short spec of boxes, arrows and groups, then hands the drawing to a deterministic Python builder. You get a real Excalidraw file for Obsidian or excalidraw.com, laid out, labelled and bound, so it stays editable: move a box and its arrows follow.
 
-## Quick navigation
+## Quick start
 
-[Examples](#from-spec-to-drawing) · [Editable example specs](examples/) · [Workflow and spec](#how-it-works) · [Install](#install) · [Package contents](#what-is-inside) · [Release notes](CHANGELOG.md)
+```bash
+npx skills add Ricardodpalmeida/openclaw-excalidraw-diagrams
+```
+
+The [skills CLI](https://github.com/vercel-labs/skills) installs it for Claude Code, Codex, Cursor, GitHub Copilot, Gemini CLI, OpenCode and other agents that read Agent Skills. On OpenClaw:
+
+```bash
+openclaw skills install @ricardodpalmeida/excalidraw-diagrams --global
+```
+
+It needs Python 3.9 or newer and nothing else. Then ask in plain words, for example "draw our CI pipeline as an Excalidraw diagram in my Obsidian vault".
 
 ## From spec to drawing
 
@@ -121,9 +135,16 @@ python3 scripts/validate.py ci-pipeline.excalidraw
 
 Open the file on excalidraw.com, or name it `.excalidraw.md` and open it in Obsidian with the Excalidraw plugin. Use `--spec -` to read JSON from stdin, including with `--stdout` for a no-write preview.
 
+<details>
+<summary>Builder and validator details</summary>
+
+<br>
+
 The Obsidian wrapper quotes and deduplicates tags. Its searchable text copy uses HTML entities for structural label characters; the scene JSON retains the exact label text. Validation requires one unambiguous `%%`-enclosed Drawing block, supporting both `# Drawing` and `## Drawing`, blank lines and CRLF. The comment may start before Excalidraw Data/Text Elements, as in the plugin's hidden-text mode. Multiple candidate blocks or conflicting compressed markers produce errors without changing the file: selecting a different block than the plugin could hide a loading problem. Unenclosed Markdown fences are not treated as scenes. Compressed blocks still receive frontmatter checks only.
 
 When supplied, `nodes`, `edges` and `groups` must be lists (not `null` or other falsey values). Unknown group colors and boolean ranks now return structured JSON errors rather than being silently accepted. All documented CLI flags and both output formats remain supported.
+
+</details>
 
 ## What is inside
 
@@ -154,8 +175,8 @@ More skills by the same author:
 |---|---|
 | [data-storycraft](https://github.com/Ricardodpalmeida/data-storycraft-skill) | Turn analysis into charts, slides and reports that make the point |
 | [Whetstone](https://github.com/Ricardodpalmeida/whetstone) | Scale your coding agent's engineering care to the risk of each change |
-| [Self-Improvement Memory](https://github.com/Ricardodpalmeida/self-improvement-memory) | Keep evidence of recurring agent problems and attempted fixes |
 | [Book Capture for Obsidian](https://github.com/Ricardodpalmeida/book-capture-obsidian-skill) | Turn photos, ISBNs or Goodreads exports into Obsidian book notes |
 | [Microsoft Learn MCP](https://github.com/Ricardodpalmeida/openclaw-mslearn-mcp) | Ground Microsoft answers in current Learn docs and code samples |
 | [Multi-cloud Docs](https://github.com/Ricardodpalmeida/multicloud-docs) | Ground cloud and AI platform answers in each vendor's own current docs |
+| [Self-Improvement Memory](https://github.com/Ricardodpalmeida/self-improvement-memory) | Remember what your agents tried, why, and whether it worked |
 | [LadybugDB openCypher](https://clawhub.ai/ricardodpalmeida/skills/ladybug-opencypher-updated) | Work with LadybugDB property graphs using openCypher and Python |
