@@ -372,6 +372,27 @@ def segment_hits_box(p: Tuple[float, float], q: Tuple[float, float], box: Dict[s
     return True
 
 
+def lr_detour_leg(box: Dict[str, float], shape: str, side: float,
+                  headers: List[Dict[str, float]], others: List[Dict[str, float]]) -> List[Tuple[float, float]]:
+    """Keep the usual top attachment unless its vertical leg hits header text."""
+    cx, cy = box["x"] + box["w"] / 2, box["y"] + box["h"] / 2
+    top = (cx, box["y"] - ARROW_GAP)
+    if not any(segment_hits_box(top, (cx, side), header) for header in headers):
+        return [top, (cx, side)]
+    # Only the obstructed endpoint gets a side attachment and a short dogleg.
+    left = min(box["x"] - 40, min(header["x"] for header in headers) - 16)
+    right = max(box["x"] + box["w"] + 40,
+                max(header["x"] + header["w"] for header in headers) + 16)
+    candidates = []
+    for x in sorted((left, right), key=lambda x: abs(x - cx)):
+        leg = [border_point(box, shape, (x, cy)), (x, cy), (x, side)]
+        candidates.append(leg)
+        if not any(segment_hits_box(p, q, obstacle)
+                   for p, q in zip(leg, leg[1:]) for obstacle in headers + others):
+            return leg
+    return candidates[0]  # The caller reports any remaining obstacle collision.
+
+
 # --------------------------------------------------------------------------- elements
 
 
@@ -437,6 +458,7 @@ def build_elements(spec: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[str
     if spec["title"]:
         top_offset = TITLE_FONT * LINE_HEIGHT + 40
     group_tops: List[float] = []
+    headers: List[Dict[str, float]] = []
     for g in spec["groups"]:
         members = [boxes[n["id"]] for n in spec["nodes"] if n["group"] == g["id"]]
         if not members:
@@ -453,21 +475,26 @@ def build_elements(spec: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[str
         frame.update({"strokeColor": stroke, "backgroundColor": fill, "strokeStyle": "dashed",
                       "opacity": 35, "roundness": {"type": 3}})
         elements.append(frame)
-        elements.append(_text(make_id("group-label", g["id"]), g["label"], x0 + 14,
-                              y0 + top_offset + 10 + GROUP_FONT * LINE_HEIGHT / 2, GROUP_FONT, font, theme,
-                              align="left", color=stroke))
+        header = _text(make_id("group-label", g["id"]), g["label"], x0 + 14,
+                       y0 + top_offset + 10 + GROUP_FONT * LINE_HEIGHT / 2, GROUP_FONT, font, theme,
+                       align="left", color=stroke)
+        elements.append(header)
+        headers.append({"x": header["x"] - 8, "y": header["y"] - 8,
+                        "w": header["width"] + 16, "h": header["height"] + 16})
 
     for b in boxes.values():
         b["y"] += top_offset
 
+    title = None
     if spec["title"]:
         x0 = min(b["x"] for b in boxes.values())
         x1 = max(b["x"] + b["w"] for b in boxes.values())
         y0 = min(b["y"] for b in boxes.values()) - top_offset
         if group_tops:
             y0 -= GROUP_PAD + GROUP_FONT * LINE_HEIGHT + 6
-        elements.append(_text(make_id("title"), spec["title"], (x0 + x1) / 2,
-                              y0 + TITLE_FONT * LINE_HEIGHT / 2, TITLE_FONT, font, theme))
+        title = _text(make_id("title"), spec["title"], (x0 + x1) / 2,
+                      y0 + TITLE_FONT * LINE_HEIGHT / 2, TITLE_FONT, font, theme)
+        elements.append(title)
 
     shapes: Dict[str, Dict[str, Any]] = {}
     for n in spec["nodes"]:
@@ -487,6 +514,7 @@ def build_elements(spec: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[str
 
     tb = spec["direction"] == "TB"
     lane = 0
+    title_limit = float("inf")
     for i, e in enumerate(spec["edges"]):
         a, b = boxes[e["from"]], boxes[e["to"]]
         others = [box for nid, box in boxes.items() if nid not in (e["from"], e["to"])]
@@ -495,6 +523,7 @@ def build_elements(spec: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[str
         p = border_point(a, by_id[e["from"]]["shape"], cb)
         q = border_point(b, by_id[e["to"]]["shape"], ca)
         route = [p, q]
+        label_segment = None
         if any(segment_hits_box(p, q, box) for box in others):
             # Detour around the whole drawing on the far side of the cross axis
             # (right for TB, top for LR), one lane per detoured edge.
@@ -505,12 +534,16 @@ def build_elements(spec: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[str
                 q = (b["x"] + b["w"] + ARROW_GAP, cb[1])
                 route = [p, (side, p[1]), (side, q[1]), q]
             else:
-                # Clear rendered frames and their headers, not only node tops.
-                top = min([bx["y"] for bx in boxes.values()] + group_tops)
-                side = top - 40 * lane
-                p = (ca[0], a["y"] - ARROW_GAP)
-                q = (cb[0], b["y"] - ARROW_GAP)
-                route = [p, (p[0], side), (q[0], side), q]
+                # Clear actual header/label extents as well as frame tops.
+                label_half = text_size(e["label"], EDGE_FONT)[1] / 2 if e["label"] else 0
+                top = min([bx["y"] for bx in boxes.values()] + group_tops + [h["y"] for h in headers])
+                side = top - max(40 * lane, label_half + 16)
+                start = lr_detour_leg(a, by_id[e["from"]]["shape"], side, headers, others)
+                end = lr_detour_leg(b, by_id[e["to"]]["shape"], side, headers, others)
+                route = start + list(reversed(end))
+                p, q = route[0], route[-1]
+                label_segment = (start[-1], end[-1])
+                title_limit = min(title_limit, side - label_half - 16)
         pts = [[round(x - p[0], 2), round(y - p[1], 2)] for x, y in route]
         xs = [pt[0] for pt in pts]
         ys = [pt[1] for pt in pts]
@@ -535,7 +568,7 @@ def build_elements(spec: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[str
         if e["label"]:
             lid = make_id("edge-label", str(i), e["from"], e["to"])
             arrow["boundElements"] = [{"id": lid, "type": "text"}]
-            mid_a, mid_b = route[len(route) // 2 - 1], route[len(route) // 2]
+            mid_a, mid_b = label_segment or (route[len(route) // 2 - 1], route[len(route) // 2])
             elements.append(_text(lid, e["label"], (mid_a[0] + mid_b[0]) / 2, (mid_a[1] + mid_b[1]) / 2,
                                   EDGE_FONT, font, theme, container=aid))
         for seg_a, seg_b in zip(route, route[1:]):
@@ -547,6 +580,11 @@ def build_elements(spec: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], List[str
                     "consider a rank, a different direction or reordering nodes"
                 )
                 break
+        if not tb and label_segment and any(segment_hits_box(p, q, header)
+                                           for p, q in zip(route, route[1:]) for header in headers):
+            warnings.append(f"edge {e['from']} -> {e['to']} crosses group header text; adjust layout")
+    if title is not None and title["y"] + title["height"] > title_limit:
+        title["y"] = round(title_limit - title["height"], 2)
     return elements, warnings
 
 

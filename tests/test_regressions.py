@@ -54,7 +54,7 @@ class BoundaryTests(unittest.TestCase):
             self.assertTrue(all(el["originalText"] == label for el in labels))
             self.assertTrue(val.validate(path)["ok"])
 
-    def test_historical_wrapper_label_cannot_select_fake_scene(self):
+    def test_historical_wrapper_label_reports_ambiguity(self):
         content, _ = bd.build(minimal(), "obsidian")
         fake = "## Drawing\n" + FENCE + "json\n{}\n" + FENCE + "\n"
         enclosed_fake = "%%\n" + fake + "%%\n"
@@ -63,8 +63,8 @@ class BoundaryTests(unittest.TestCase):
             for injected in (fake, enclosed_fake):
                 path.write_text(content.replace("## Text Elements\n", "## Text Elements\n" + injected), encoding="utf-8")
                 data, errors, _ = val.extract_scene(path)
-                self.assertEqual(errors, [])
-                self.assertEqual(data["type"], "excalidraw")
+                self.assertIsNone(data)
+                self.assertTrue(any("ambiguous" in error for error in errors))
 
     def test_wrapper_variants_and_compressed_scene(self):
         content, _ = bd.build(minimal(), "obsidian")

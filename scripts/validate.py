@@ -23,12 +23,12 @@ KNOWN_FONTS = {1, 2, 3, 4, 5, 6, 7, 8, 9}
 SHAPES = {"rectangle", "ellipse", "diamond"}
 REQUIRED = ("id", "type", "x", "y", "width", "height")
 
-# Lookahead allows adjacent blocks to share a %% boundary. The terminal enclosed
-# block is the scene; earlier headings/fences may belong to historical labels.
+# Match the pinned Obsidian plugin's fenced candidates, including headings in
+# historical raw labels. Never silently choose a different scene from getJSON.
+# Upstream: 37a3a68c55070234340d0603a5bb350b30efaeac,
+# src/shared/excalidrawMarkdownParsing.ts (DRAWING_REG / compressed equivalent).
 DRAWING_RE = re.compile(
-    r"(?=^%%[ \t]*\n(?:[ \t]*\n)*#{1,2} Drawing[ \t]*\n"
-    r"(?:[ \t]*\n)*```(json|compressed-json)[ \t]*\n(.*?)\n"
-    r"```[ \t]*\n[ \t]*%%[ \t]*(?:\n|$))", re.M | re.S
+    r"\n#{1,2} Drawing\n[^\x60]*\x60{3}(json|compressed-json)\n(.*?)\x60{3}\n", re.S
 )
 
 
@@ -44,9 +44,22 @@ def extract_scene(path: Path) -> Tuple[Optional[Dict[str, Any]], List[str], List
         if not frontmatter or not re.search(r"^excalidraw-plugin:[ \t]*\S+", frontmatter.group(1), re.M):
             errors.append("frontmatter is missing 'excalidraw-plugin: parsed'")
         matches = list(DRAWING_RE.finditer(text))
-        match = matches[-1] if matches else None
+        if len(matches) > 1:
+            errors.append("ambiguous Drawing sections; Obsidian may load a different scene; file left unchanged")
+            return None, errors, warnings
+        match = matches[0] if matches else None
         if not match:
             errors.append("no %% enclosed Drawing section with a ```json block")
+            return None, errors, warnings
+        if "```compressed-json\n" in text and match.group(1) != "compressed-json":
+            errors.append("compressed marker conflicts with JSON Drawing section; file left unchanged")
+            return None, errors, warnings
+        # The comment may begin before Excalidraw Data/Text Elements, not only
+        # immediately before Drawing (the plugin's textElementCommentedOut mode).
+        markers = list(re.finditer(r"^%%[ \t]*$", text, re.M))
+        if (sum(marker.start() < match.start(2) for marker in markers) % 2 != 1
+                or not any(marker.start() >= match.end() for marker in markers)):
+            errors.append("Drawing block is not enclosed in %% comments; file left unchanged")
             return None, errors, warnings
         if match.group(1) == "compressed-json":
             warnings.append("drawing is compressed; only the frontmatter was checked")

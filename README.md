@@ -121,7 +121,7 @@ python3 scripts/validate.py ci-pipeline.excalidraw
 
 Open the file on excalidraw.com, or name it `.excalidraw.md` and open it in Obsidian with the Excalidraw plugin. Use `--spec -` to read JSON from stdin, including with `--stdout` for a no-write preview.
 
-The Obsidian wrapper quotes and deduplicates tags. Its searchable text copy uses HTML entities for structural label characters; the scene JSON retains the exact label text. Validation selects the last `%%`-enclosed Drawing block, supporting both `# Drawing` and `## Drawing`, blank lines and CRLF. Unenclosed Markdown fences are not treated as scenes. Compressed blocks still receive frontmatter checks only.
+The Obsidian wrapper quotes and deduplicates tags. Its searchable text copy uses HTML entities for structural label characters; the scene JSON retains the exact label text. Validation requires one unambiguous `%%`-enclosed Drawing block, supporting both `# Drawing` and `## Drawing`, blank lines and CRLF. The comment may start before Excalidraw Data/Text Elements, as in the plugin's hidden-text mode. Multiple candidate blocks or conflicting compressed markers produce errors without changing the file: selecting a different block than the plugin could hide a loading problem. Unenclosed Markdown fences are not treated as scenes. Compressed blocks still receive frontmatter checks only.
 
 When supplied, `nodes`, `edges` and `groups` must be lists (not `null` or other falsey values). Unknown group colors and boolean ranks now return structured JSON errors rather than being silently accepted. All documented CLI flags and both output formats remain supported.
 
